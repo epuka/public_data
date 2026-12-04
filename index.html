@@ -463,9 +463,9 @@
     });
     var mapInserted = false;
     doc.categories.forEach(function (cat) {
-      if (!mapInserted && points && points.length && cat.name.indexOf('政治経済') >= 0) {
+      if (!mapInserted && points && points.length && cat.name.indexOf('世界の政治経済') >= 0) {
         html += '<div id="worldMap" class="world-map"></div>' +
-          '<p class="map-note">政治経済ニュースの場所（この日から過去7日分。当日の点は青、それ以外は古いものほど薄くなり、7日で消えます。同じ都市が続くと点が大きく・濃く戻ります）</p>';
+          '<p class="map-note">世界の政治経済ニュースの場所（この日から過去7日分。当日の点は青、それ以外は古いものほど薄くなり、7日で消えます。同じ都市が続くと点が大きく・濃く戻ります）</p>';
         mapInserted = true;
       }
       html += '<h2>' + inline(cat.name) + '</h2>';
