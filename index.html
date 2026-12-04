@@ -180,6 +180,26 @@
     background: var(--card);
   }
   .map-note { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.5rem; }
+  .cont-badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: #b26a00;
+    border: 1px solid #b26a00;
+    border-radius: 999px;
+    padding: 0 0.5rem;
+    margin-right: 0.4rem;
+    vertical-align: 0.1em;
+  }
+  .cont-box {
+    border: 1px solid var(--border);
+    border-left: 4px solid #b26a00;
+    border-radius: 8px;
+    background: var(--card);
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+    font-size: 0.95rem;
+  }
+  .cont-box a { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -308,6 +328,23 @@
     }).catch(function () { return []; });
   }
 
+  // ---------- 続き物リンク（同じ話題の前回へのリンク） ----------
+  var linksCache = null;
+  function fetchLinks() {
+    if (linksCache) return Promise.resolve(linksCache);
+    return fetch('data/links.json', { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error('links.json HTTP ' + res.status);
+      return res.json();
+    }).then(function (json) {
+      linksCache = (json && json.links) ? json.links : {};
+      return linksCache;
+    }).catch(function () { return {}; });
+  }
+  function parseItemKey(key) {
+    var m = /^(\d{4}-\d{2}-\d{2})#(\d+)$/.exec(key || '');
+    return m ? { date: m[1], num: m[2] } : null;
+  }
+
   function ageInDays(fromYmd, toYmd) {
     var a = parseDateParts(fromYmd), b = parseDateParts(toYmd);
     if (!a || !b) return null;
@@ -331,15 +368,50 @@
       maxZoom: 10, minZoom: 2,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
+    // ホットスポット化：同じ都市の点が7日窓の中に何日分あるか数える
+    var byCity = {};
+    visible.forEach(function (v) {
+      var key = v.p.city || '';
+      if (!byCity[key]) byCity[key] = { days: {}, latestAge: v.age };
+      byCity[key].days[v.p.date] = true;
+      if (v.age < byCity[key].latestAge) byCity[key].latestAge = v.age;
+    });
+    function streakDays(cityKey, latestDate) {
+      // 最新日からさかのぼって連続している日数
+      var n = 0, cursor = latestDate;
+      while (true) {
+        var a = parseDateParts(cursor);
+        if (!a) break;
+        var dt = new Date(Date.UTC(a.y, a.m - 1, a.d - n));
+        var ymd2 = dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0');
+        if (byCity[cityKey].days[ymd2]) n++;
+        else break;
+        if (n > MAP_DAYS) break;
+      }
+      return n;
+    }
     visible.forEach(function (v) {
       var opacity = (MAP_DAYS - v.age) / MAP_DAYS; // 今日=1.0、6日前=約0.14、7日で消える
       var isToday = v.age === 0; // 当日は赤ではなく青にして、薄さの差に頼らず色相で区別する
+      var info = byCity[v.p.city || ''];
+      var dayCount = info ? Object.keys(info.days).length : 1;
+      var isHot = dayCount >= 2 && v.age === info.latestAge; // その都市の最新点だけを大きく・濃く戻す
+      var streak = isHot ? streakDays(v.p.city || '', v.p.date) : 0;
+      var radius = isToday ? 10 : 8;
+      if (isHot) {
+        radius = Math.min(20, radius + 3 * (dayCount - 1));
+        opacity = 1;
+      }
       var marker = L.circleMarker([v.p.lat, v.p.lng], {
-        radius: isToday ? 10 : 8,
-        color: isToday ? '#0d47a1' : '#c62828', weight: 2, opacity: opacity,
+        radius: radius,
+        color: isToday ? '#0d47a1' : '#c62828', weight: isHot ? 3 : 2, opacity: opacity,
         fillColor: isToday ? '#1e88e5' : '#e53935', fillOpacity: opacity
       }).addTo(map);
-      marker.bindPopup('<strong>' + esc(v.p.city || '') + '</strong>（' + esc(v.p.date) + '）<br>' + esc(v.p.title || ''));
+      var popup = '<strong>' + esc(v.p.city || '') + '</strong>（' + esc(v.p.date) + '）<br>' + esc(v.p.title || '');
+      if (isHot) {
+        popup += '<br>🔥 この7日で' + dayCount + '日分' + (streak >= 2 ? '（' + streak + '日連続）' : '');
+      }
+      marker.bindPopup(popup);
     });
     setTimeout(function () { map.invalidateSize(); }, 100);
   }
@@ -382,7 +454,7 @@
     app.innerHTML = html;
   }
 
-  function renderDayList(doc, dates, ymd, points) {
+  function renderDayList(doc, dates, ymd, points, links) {
     headerTitle.textContent = formatJapaneseDate(ymd);
     var html = dayNavHTML(dates, ymd);
     html += '<h1>' + inline(doc.title || formatJapaneseDate(ymd)) + '</h1>';
@@ -393,7 +465,7 @@
     doc.categories.forEach(function (cat) {
       if (!mapInserted && points && points.length && cat.name.indexOf('政治経済') >= 0) {
         html += '<div id="worldMap" class="world-map"></div>' +
-          '<p class="map-note">政治経済ニュースの場所（この日から過去7日分。当日の点は青、それ以外は古いものほど薄くなり、7日で消えます）</p>';
+          '<p class="map-note">政治経済ニュースの場所（この日から過去7日分。当日の点は青、それ以外は古いものほど薄くなり、7日で消えます。同じ都市が続くと点が大きく・濃く戻ります）</p>';
         mapInserted = true;
       }
       html += '<h2>' + inline(cat.name) + '</h2>';
@@ -402,7 +474,9 @@
       }
       cat.articles.forEach(function (art) {
         var num = art.num != null ? art.num : '';
+        var linkInfo = links ? links[ymd + '#' + num] : null;
         html += '<div class="article-item"><a href="#/day/' + encodeURIComponent(ymd) + '/' + num + '">' +
+          (linkInfo ? '<span class="cont-badge">🔗 続き</span>' : '') +
           (art.tag ? '<span class="tag">【' + esc(art.tag) + '】</span>' : '') +
           '<span class="title">' + inline(art.title) + '</span>' +
           (art.srcDate ? '<span class="src-date">（' + esc(art.srcDate) + '）</span>' : '') +
@@ -413,7 +487,7 @@
     if (mapInserted) initWorldMap(ymd, points || []);
   }
 
-  function renderArticle(doc, dates, ymd, numStr) {
+  function renderArticle(doc, dates, ymd, numStr, links) {
     var num = parseInt(numStr, 10);
     var found = null, foundCat = null;
     doc.categories.forEach(function (cat) {
@@ -440,6 +514,27 @@
       html += '<p class="source">出典：<a href="' + esc(found.source) + '" target="_blank" rel="noopener noreferrer">' +
         esc(found.source) + '</a></p>';
     }
+    if (links) {
+      var myKey = ymd + '#' + num;
+      var info = links[myKey];
+      if (info && info.prev) {
+        var prev = parseItemKey(info.prev);
+        if (prev) {
+          html += '<div class="cont-box">🔗 この話の前回：<a href="#/day/' + prev.date + '/' + prev.num + '">' +
+            esc(formatJapaneseDate(prev.date)) + ' ' + esc(info.prevTitle || '') + '</a>' +
+            (info.topic ? '<br><span class="muted">話題：' + esc(info.topic) + '</span>' : '') + '</div>';
+        }
+      }
+      Object.keys(links).forEach(function (k) {
+        if (links[k] && links[k].prev === myKey) {
+          var nx = parseItemKey(k);
+          if (nx) {
+            html += '<div class="cont-box">🔗 この話の続き：<a href="#/day/' + nx.date + '/' + nx.num + '">' +
+              esc(formatJapaneseDate(nx.date)) + '</a></div>';
+          }
+        }
+      });
+    }
     app.innerHTML = html;
     window.scrollTo(0, 0);
   }
@@ -457,8 +552,8 @@
     if ((m = /^#\/day\/(\d{4}-\d{2}-\d{2})$/.exec(hash))) {
       var ymd = m[1];
       app.innerHTML = '<div class="loading">読み込み中…</div>';
-      Promise.all([fetchIndex(), fetchDay(ymd), fetchLocations()]).then(function (results) {
-        renderDayList(results[1], results[0], ymd, results[2]);
+      Promise.all([fetchIndex(), fetchDay(ymd), fetchLocations(), fetchLinks()]).then(function (results) {
+        renderDayList(results[1], results[0], ymd, results[2], results[3]);
       }).catch(function (e) { showError(e.message); });
       return;
     }
@@ -466,8 +561,8 @@
     if ((m = /^#\/day\/(\d{4}-\d{2}-\d{2})\/(\d+)$/.exec(hash))) {
       var ymd2 = m[1], num = m[2];
       app.innerHTML = '<div class="loading">読み込み中…</div>';
-      Promise.all([fetchIndex(), fetchDay(ymd2)]).then(function (results) {
-        renderArticle(results[1], results[0], ymd2, num);
+      Promise.all([fetchIndex(), fetchDay(ymd2), fetchLinks()]).then(function (results) {
+        renderArticle(results[1], results[0], ymd2, num, results[2]);
       }).catch(function (e) { showError(e.message); });
       return;
     }
