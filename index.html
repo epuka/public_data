@@ -333,9 +333,11 @@
     }).addTo(map);
     visible.forEach(function (v) {
       var opacity = (MAP_DAYS - v.age) / MAP_DAYS; // 今日=1.0、6日前=約0.14、7日で消える
+      var isToday = v.age === 0; // 当日は赤ではなく青にして、薄さの差に頼らず色相で区別する
       var marker = L.circleMarker([v.p.lat, v.p.lng], {
-        radius: 8, color: '#c62828', weight: 2, opacity: opacity,
-        fillColor: '#e53935', fillOpacity: opacity
+        radius: isToday ? 10 : 8,
+        color: isToday ? '#0d47a1' : '#c62828', weight: 2, opacity: opacity,
+        fillColor: isToday ? '#1e88e5' : '#e53935', fillOpacity: opacity
       }).addTo(map);
       marker.bindPopup('<strong>' + esc(v.p.city || '') + '</strong>（' + esc(v.p.date) + '）<br>' + esc(v.p.title || ''));
     });
@@ -391,7 +393,7 @@
     doc.categories.forEach(function (cat) {
       if (!mapInserted && points && points.length && cat.name.indexOf('政治経済') >= 0) {
         html += '<div id="worldMap" class="world-map"></div>' +
-          '<p class="map-note">政治経済ニュースの場所（この日から過去7日分。古いものほど薄くなり、7日で消えます）</p>';
+          '<p class="map-note">政治経済ニュースの場所（この日から過去7日分。当日の点は青、それ以外は古いものほど薄くなり、7日で消えます）</p>';
         mapInserted = true;
       }
       html += '<h2>' + inline(cat.name) + '</h2>';
