@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ニュース閲覧アプリ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root {
     --bg: #ffffff;
@@ -170,6 +171,15 @@
     font-size: 0.85em;
   }
   .loading { color: var(--muted); padding: 2rem 0; text-align: center; }
+  .world-map {
+    height: 320px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin: 0.5rem 0 0.25rem;
+    z-index: 0;
+    background: var(--card);
+  }
+  .map-note { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.5rem; }
 </style>
 </head>
 <body>
@@ -181,6 +191,7 @@
 </header>
 <main id="app"><div class="loading">読み込み中…</div></main>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (function () {
   'use strict';
@@ -284,6 +295,53 @@
     }).then(parseNewsMarkdown);
   }
 
+  // ---------- 政治経済の場所データ（世界地図用） ----------
+  var locationsCache = null;
+  function fetchLocations() {
+    if (locationsCache) return Promise.resolve(locationsCache);
+    return fetch('data/locations.json', { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error('locations.json HTTP ' + res.status);
+      return res.json();
+    }).then(function (json) {
+      locationsCache = (json && Array.isArray(json.points)) ? json.points : [];
+      return locationsCache;
+    }).catch(function () { return []; });
+  }
+
+  function ageInDays(fromYmd, toYmd) {
+    var a = parseDateParts(fromYmd), b = parseDateParts(toYmd);
+    if (!a || !b) return null;
+    var da = Date.UTC(a.y, a.m - 1, a.d), db = Date.UTC(b.y, b.m - 1, b.d);
+    return Math.round((db - da) / 86400000);
+  }
+
+  var MAP_DAYS = 7; // 何日で完全に消えるか
+  function initWorldMap(ymd, points) {
+    var el = document.getElementById('worldMap');
+    if (!el) return;
+    if (typeof L === 'undefined') { el.style.display = 'none'; return; }
+    var visible = [];
+    points.forEach(function (p) {
+      var age = ageInDays(p.date, ymd);
+      if (age !== null && age >= 0 && age < MAP_DAYS) visible.push({ p: p, age: age });
+    });
+    if (!visible.length) { el.style.display = 'none'; return; }
+    var map = L.map('worldMap', { worldCopyJump: true }).setView([25, 10], 2);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 10, minZoom: 2,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    visible.forEach(function (v) {
+      var opacity = (MAP_DAYS - v.age) / MAP_DAYS; // 今日=1.0、6日前=約0.14、7日で消える
+      var marker = L.circleMarker([v.p.lat, v.p.lng], {
+        radius: 8, color: '#c62828', weight: 2, opacity: opacity,
+        fillColor: '#e53935', fillOpacity: opacity
+      }).addTo(map);
+      marker.bindPopup('<strong>' + esc(v.p.city || '') + '</strong>（' + esc(v.p.date) + '）<br>' + esc(v.p.title || ''));
+    });
+    setTimeout(function () { map.invalidateSize(); }, 100);
+  }
+
   // ---------- ナビゲーションUI ----------
   function dayNavHTML(dates, ymd) {
     var idx = dates.indexOf(ymd);
@@ -322,14 +380,20 @@
     app.innerHTML = html;
   }
 
-  function renderDayList(doc, dates, ymd) {
+  function renderDayList(doc, dates, ymd, points) {
     headerTitle.textContent = formatJapaneseDate(ymd);
     var html = dayNavHTML(dates, ymd);
     html += '<h1>' + inline(doc.title || formatJapaneseDate(ymd)) + '</h1>';
     doc.intro.forEach(function (p) {
       html += '<p class="intro">' + inline(p) + '</p>';
     });
+    var mapInserted = false;
     doc.categories.forEach(function (cat) {
+      if (!mapInserted && points && points.length && cat.name.indexOf('政治経済') >= 0) {
+        html += '<div id="worldMap" class="world-map"></div>' +
+          '<p class="map-note">政治経済ニュースの場所（この日から過去7日分。古いものほど薄くなり、7日で消えます）</p>';
+        mapInserted = true;
+      }
       html += '<h2>' + inline(cat.name) + '</h2>';
       if (!cat.articles.length) {
         html += '<p class="muted">記事はありません。</p>';
@@ -344,6 +408,7 @@
       });
     });
     app.innerHTML = html;
+    if (mapInserted) initWorldMap(ymd, points || []);
   }
 
   function renderArticle(doc, dates, ymd, numStr) {
@@ -390,8 +455,8 @@
     if ((m = /^#\/day\/(\d{4}-\d{2}-\d{2})$/.exec(hash))) {
       var ymd = m[1];
       app.innerHTML = '<div class="loading">読み込み中…</div>';
-      Promise.all([fetchIndex(), fetchDay(ymd)]).then(function (results) {
-        renderDayList(results[1], results[0], ymd);
+      Promise.all([fetchIndex(), fetchDay(ymd), fetchLocations()]).then(function (results) {
+        renderDayList(results[1], results[0], ymd, results[2]);
       }).catch(function (e) { showError(e.message); });
       return;
     }
