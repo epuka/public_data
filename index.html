@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ニュース閲覧アプリ</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1a1a1a;
+    --muted: #666666;
+    --accent: #0b5fff;
+    --border: #e2e2e2;
+    --card: #f7f8fa;
+    --card-hover: #eef1f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a;
+      --fg: #e8e8ea;
+      --muted: #9a9aa2;
+      --accent: #6ea0ff;
+      --border: #2c2f36;
+      --card: #1d2026;
+      --card-hover: #262a32;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.8;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    z-index: 10;
+  }
+  .header-inner {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0.75rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .header-inner a {
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+  .header-title {
+    font-weight: 700;
+    font-size: 1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 1rem 1rem 4rem;
+  }
+  h1 { font-size: 1.35rem; line-height: 1.5; margin: 0.5rem 0 1rem; }
+  h2 {
+    font-size: 1.1rem;
+    margin: 2rem 0 0.5rem;
+    padding-bottom: 0.35rem;
+    border-bottom: 2px solid var(--accent);
+  }
+  p { margin: 0 0 1em; }
+  .intro { color: var(--muted); }
+  .muted { color: var(--muted); font-size: 0.85rem; }
+  .error {
+    background: #fdecea;
+    color: #b3261e;
+    border: 1px solid #f2c1bd;
+    border-radius: 8px;
+    padding: 1rem;
+    margin: 1rem 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    .error { background: #3a1d1c; color: #f5b5b0; border-color: #5c2b28; }
+  }
+  .day-list { list-style: none; margin: 0; padding: 0; }
+  .day-list li { margin: 0; }
+  .day-list a, .article-item a {
+    display: block;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--fg);
+    text-decoration: none;
+    transition: background 0.15s;
+  }
+  .day-list a:hover, .article-item a:hover { background: var(--card-hover); }
+  .day-list .date { font-weight: 600; }
+  .nav-buttons {
+    display: flex;
+    gap: 0.5rem;
+    margin: 0.5rem 0 1.25rem;
+  }
+  .nav-buttons a, .nav-buttons span {
+    flex: 1;
+    text-align: center;
+    padding: 0.6rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 0.9rem;
+  }
+  .nav-buttons .disabled {
+    color: var(--muted);
+    background: transparent;
+    border-style: dashed;
+  }
+  .article-item { margin: 0.5rem 0; }
+  .article-item .tag {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 0 0.5rem;
+    margin-right: 0.4rem;
+    vertical-align: 0.1em;
+  }
+  .article-item .title { font-weight: 600; }
+  .article-item .src-date { color: var(--muted); font-size: 0.8rem; margin-left: 0.3rem; }
+  .back-link {
+    display: inline-block;
+    margin: 0.5rem 0 1rem;
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 0.9rem;
+  }
+  .article-header .tag {
+    display: inline-block;
+    font-size: 0.8rem;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 0 0.6rem;
+    margin-bottom: 0.5rem;
+  }
+  .source {
+    margin-top: 1.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px dashed var(--border);
+    font-size: 0.9rem;
+    word-break: break-all;
+  }
+  .source a { color: var(--accent); }
+  code {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+    font-size: 0.85em;
+  }
+  .loading { color: var(--muted); padding: 2rem 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <a href="#/" id="homeLink">📰 ニュース</a>
+    <span class="header-title" id="headerTitle"></span>
+  </div>
+</header>
+<main id="app"><div class="loading">読み込み中…</div></main>
+
+<script>
+(function () {
+  'use strict';
+
+  var app = document.getElementById('app');
+  var headerTitle = document.getElementById('headerTitle');
+  var WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+  var indexCache = null;
+
+  // ---------- ユーティリティ ----------
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // エスケープ後にインライン装飾（**太字**、`コード`）を適用
+  function inline(s) {
+    var out = esc(s);
+    out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+    return out;
+  }
+
+  function parseDateParts(ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+    if (!m) return null;
+    return { y: +m[1], m: +m[2], d: +m[3] };
+  }
+
+  function formatJapaneseDate(ymd) {
+    var p = parseDateParts(ymd);
+    if (!p) return ymd;
+    var dt = new Date(p.y, p.m - 1, p.d);
+    return p.y + '年' + p.m + '月' + p.d + '日（' + WEEKDAYS[dt.getDay()] + '）';
+  }
+
+  function showError(msg) {
+    app.innerHTML = '<div class="error">⚠ ' + esc(msg) + '</div>';
+  }
+
+  // ---------- Markdownパーサ（専用フォーマット） ----------
+  function parseNewsMarkdown(text) {
+    var lines = text.split(/\r?\n/);
+    var doc = { title: '', intro: [], categories: [] };
+    var curCat = null;
+    var curArt = null;
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var trimmed = line.trim();
+      if (trimmed === '') continue;
+
+      var m;
+      if ((m = /^#\s+(.+)$/.exec(trimmed))) {
+        doc.title = m[1];
+      } else if ((m = /^##\s+(.+)$/.exec(trimmed))) {
+        curCat = { name: m[1], articles: [] };
+        doc.categories.push(curCat);
+        curArt = null;
+      } else if ((m = /^###\s+(.+)$/.exec(trimmed))) {
+        var head = m[1];
+        var num = null, tag = '', title = '', srcDate = '';
+        var nm = /^(\d+)\.\s*(.*)$/.exec(head);
+        if (nm) { num = parseInt(nm[1], 10); head = nm[2]; }
+        var tm = /^【([^】]*)】\s*(.*)$/.exec(head);
+        if (tm) { tag = tm[1]; head = tm[2]; }
+        var dm = /^(.*?)\s*（([^（）]*)）\s*$/.exec(head);
+        if (dm) { title = dm[1]; srcDate = dm[2]; } else { title = head; }
+        curArt = { num: num, tag: tag, title: title, srcDate: srcDate, body: [], source: '' };
+        if (curCat) curCat.articles.push(curArt);
+        else { curCat = { name: 'その他', articles: [curArt] }; doc.categories.push(curCat); }
+      } else if ((m = /^出典[：:]\s*(\S+)$/.exec(trimmed))) {
+        if (curArt) curArt.source = m[1];
+      } else {
+        if (curArt) curArt.body.push(trimmed);
+        else if (curCat) { /* カテゴリ直下の段落は導入に追加 */ doc.intro.push(trimmed); }
+        else doc.intro.push(trimmed);
+      }
+    }
+    return doc;
+  }
+
+  // ---------- データ取得 ----------
+  function fetchIndex() {
+    if (indexCache) return Promise.resolve(indexCache);
+    return fetch('data/index.json', { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error('index.json の取得に失敗しました（HTTP ' + res.status + '）');
+      return res.json();
+    }).then(function (json) {
+      if (!json || !Array.isArray(json.dates)) throw new Error('index.json の形式が不正です');
+      indexCache = json.dates.slice();
+      return indexCache;
+    });
+  }
+
+  function fetchDay(ymd) {
+    return fetch('data/' + encodeURIComponent(ymd) + '.md', { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error(ymd + '.md の取得に失敗しました（HTTP ' + res.status + '）');
+      return res.text();
+    }).then(parseNewsMarkdown);
+  }
+
+  // ---------- ナビゲーションUI ----------
+  function dayNavHTML(dates, ymd) {
+    var idx = dates.indexOf(ymd);
+    // dates は新しい順。次の日 = 配列の1つ前、前の日 = 配列の1つ後
+    var nextDay = idx > 0 ? dates[idx - 1] : null;
+    var prevDay = (idx >= 0 && idx < dates.length - 1) ? dates[idx + 1] : null;
+
+    var html = '<div class="nav-buttons">';
+    if (prevDay) {
+      html += '<a href="#/day/' + prevDay + '">← ' + esc(formatJapaneseDate(prevDay)) + '</a>';
+    } else {
+      html += '<span class="disabled">← 前の日</span>';
+    }
+    if (nextDay) {
+      html += '<a href="#/day/' + nextDay + '">' + esc(formatJapaneseDate(nextDay)) + ' →</a>';
+    } else {
+      html += '<span class="disabled">次の日 →</span>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  // ---------- 画面レンダリング ----------
+  function renderList(dates) {
+    headerTitle.textContent = '日付一覧';
+    if (!dates.length) {
+      app.innerHTML = '<p class="muted">まだニュースがありません。</p>';
+      return;
+    }
+    var html = '<h1>日付一覧</h1><ul class="day-list">';
+    dates.forEach(function (d) {
+      html += '<li><a href="#/day/' + encodeURIComponent(d) + '">' +
+        '<span class="date">' + esc(formatJapaneseDate(d)) + '</span></a></li>';
+    });
+    html += '</ul>';
+    app.innerHTML = html;
+  }
+
+  function renderDayList(doc, dates, ymd) {
+    headerTitle.textContent = formatJapaneseDate(ymd);
+    var html = dayNavHTML(dates, ymd);
+    html += '<h1>' + inline(doc.title || formatJapaneseDate(ymd)) + '</h1>';
+    doc.intro.forEach(function (p) {
+      html += '<p class="intro">' + inline(p) + '</p>';
+    });
+    doc.categories.forEach(function (cat) {
+      html += '<h2>' + inline(cat.name) + '</h2>';
+      if (!cat.articles.length) {
+        html += '<p class="muted">記事はありません。</p>';
+      }
+      cat.articles.forEach(function (art) {
+        var num = art.num != null ? art.num : '';
+        html += '<div class="article-item"><a href="#/day/' + encodeURIComponent(ymd) + '/' + num + '">' +
+          (art.tag ? '<span class="tag">【' + esc(art.tag) + '】</span>' : '') +
+          '<span class="title">' + inline(art.title) + '</span>' +
+          (art.srcDate ? '<span class="src-date">（' + esc(art.srcDate) + '）</span>' : '') +
+          '</a></div>';
+      });
+    });
+    app.innerHTML = html;
+  }
+
+  function renderArticle(doc, dates, ymd, numStr) {
+    var num = parseInt(numStr, 10);
+    var found = null, foundCat = null;
+    doc.categories.forEach(function (cat) {
+      cat.articles.forEach(function (art) {
+        if (art.num === num) { found = art; foundCat = cat; }
+      });
+    });
+    if (!found) {
+      showError('記事 #' + numStr + ' が見つかりませんでした。');
+      return;
+    }
+    headerTitle.textContent = formatJapaneseDate(ymd);
+    var html = dayNavHTML(dates, ymd);
+    html += '<a class="back-link" href="#/day/' + encodeURIComponent(ymd) + '">← ' +
+      esc(foundCat ? foundCat.name : '') + 'の一覧へ戻る</a>';
+    html += '<div class="article-header">';
+    if (found.tag) html += '<span class="tag">【' + esc(found.tag) + '】</span>';
+    html += '<h1>' + inline(found.title) + '</h1></div>';
+    if (found.srcDate) html += '<p class="muted">（' + esc(found.srcDate) + '）</p>';
+    found.body.forEach(function (p) {
+      html += '<p>' + inline(p) + '</p>';
+    });
+    if (found.source) {
+      html += '<p class="source">出典：<a href="' + esc(found.source) + '" target="_blank" rel="noopener noreferrer">' +
+        esc(found.source) + '</a></p>';
+    }
+    app.innerHTML = html;
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- ルーティング ----------
+  function route() {
+    var hash = location.hash || '#/';
+    var m;
+
+    if (hash === '#/' || hash === '#' || hash === '') {
+      fetchIndex().then(renderList).catch(function (e) { showError(e.message); });
+      return;
+    }
+
+    if ((m = /^#\/day\/(\d{4}-\d{2}-\d{2})$/.exec(hash))) {
+      var ymd = m[1];
+      app.innerHTML = '<div class="loading">読み込み中…</div>';
+      Promise.all([fetchIndex(), fetchDay(ymd)]).then(function (results) {
+        renderDayList(results[1], results[0], ymd);
+      }).catch(function (e) { showError(e.message); });
+      return;
+    }
+
+    if ((m = /^#\/day\/(\d{4}-\d{2}-\d{2})\/(\d+)$/.exec(hash))) {
+      var ymd2 = m[1], num = m[2];
+      app.innerHTML = '<div class="loading">読み込み中…</div>';
+      Promise.all([fetchIndex(), fetchDay(ymd2)]).then(function (results) {
+        renderArticle(results[1], results[0], ymd2, num);
+      }).catch(function (e) { showError(e.message); });
+      return;
+    }
+
+    // 不明なハッシュ → 一覧へ
+    location.replace('#/');
+  }
+
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>
