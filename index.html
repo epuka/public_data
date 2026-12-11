@@ -200,6 +200,17 @@
     font-size: 0.95rem;
   }
   .cont-box a { color: var(--accent); }
+  .article-item { display: flex; align-items: stretch; gap: 0.5rem; }
+  .article-item a { flex: 1; }
+  .like-btn {
+    flex: 0 0 auto; align-self: center;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--card); color: var(--muted);
+    font-size: 1.05rem; line-height: 1; padding: 0.55rem 0.7rem; cursor: pointer;
+  }
+  .like-btn.liked { color: #e0245e; border-color: #e0245e; }
+  .like-row { margin: 1.25rem 0 0.5rem; }
+  .like-row .like-btn { font-size: 0.95rem; padding: 0.6rem 1rem; }
 </style>
 </head>
 <body>
@@ -340,6 +351,38 @@
       return linksCache;
     }).catch(function () { return {}; });
   }
+  // ---------- いいね（この端末のlocalStorageにのみ記録） ----------
+  var LIKES_KEY = 'news-likes-v1';
+  function loadLikes() {
+    try { return JSON.parse(localStorage.getItem(LIKES_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function isLiked(ymd, num) { return !!loadLikes()[ymd + '#' + num]; }
+  function toggleLike(ymd, num) {
+    var likes = loadLikes(); var k = ymd + '#' + num;
+    if (likes[k]) delete likes[k]; else likes[k] = true;
+    try { localStorage.setItem(LIKES_KEY, JSON.stringify(likes)); } catch (e) {}
+    return !!likes[k];
+  }
+  function likeBtnHTML(ymd, num, withLabel) {
+    var liked = isLiked(ymd, num);
+    return '<button type="button" class="like-btn' + (liked ? ' liked' : '') +
+      '" data-like-date="' + esc(ymd) + '" data-like-num="' + esc(num) +
+      '" aria-pressed="' + (liked ? 'true' : 'false') + '" aria-label="いいね">' +
+      (liked ? '♥' : '♡') + (withLabel ? ' いいね' : '') + '</button>';
+  }
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('.like-btn') : null;
+    if (!btn) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var liked = toggleLike(btn.getAttribute('data-like-date'), btn.getAttribute('data-like-num'));
+    document.querySelectorAll('.like-btn[data-like-date="' + btn.getAttribute('data-like-date') +
+      '"][data-like-num="' + btn.getAttribute('data-like-num') + '"]').forEach(function (b) {
+      b.classList.toggle('liked', liked);
+      b.setAttribute('aria-pressed', liked ? 'true' : 'false');
+      b.textContent = (liked ? '♥' : '♡') + (b.textContent.indexOf('いいね') >= 0 ? ' いいね' : '');
+    });
+  });
+
   function parseItemKey(key) {
     var m = /^(\d{4}-\d{2}-\d{2})#(\d+)$/.exec(key || '');
     return m ? { date: m[1], num: m[2] } : null;
@@ -487,7 +530,7 @@
           (art.tag ? '<span class="tag">【' + esc(art.tag) + '】</span>' : '') +
           '<span class="title">' + inline(art.title) + '</span>' +
           (art.srcDate ? '<span class="src-date">（' + esc(art.srcDate) + '）</span>' : '') +
-          '</a></div>';
+          '</a>' + likeBtnHTML(ymd, num, false) + '</div>';
       });
     });
     app.innerHTML = html;
@@ -542,6 +585,7 @@
         }
       });
     }
+    html += '<div class="like-row">' + likeBtnHTML(ymd, num, true) + '</div>';
     app.innerHTML = html;
     window.scrollTo(0, 0);
   }
